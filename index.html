@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>بطولة الغراقة الرمضانية - نهائي</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body{font-family:Arial;background:#f0f2f5;padding:20px;direction:rtl;}
+h1,h2,h3,h4{text-align:center;margin:10px;}
+.group{padding:15px;margin-bottom:25px;border-radius:12px;color:#fff;box-shadow:0 4px 10px rgba(0,0,0,0.15);}
+.group.A{background:linear-gradient(45deg,#4a90e2,#357abd);}
+.group.B{background:linear-gradient(45deg,#27ae60,#1e8449);}
+.group.E{background:linear-gradient(45deg,#f39c12,#d68910);}
+.group.F{background:linear-gradient(45deg,#c0392b,#922b21);}
+table{width:100%;border-collapse:collapse;margin-top:10px;background:#fff;color:#000;border-radius:8px;overflow:hidden;}
+th,td{border:1px solid #ddd;padding:8px;text-align:center;}
+button{padding:4px 8px;margin:2px;cursor:pointer;border-radius:6px;border:none;background:#333;color:#fff;}
+input,select{padding:4px;margin-left:4px;}
+
+/* جمال جدول الهدافين */
+#scorersTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 15px;
+  border-radius: 12px;
+  overflow: hidden;
+  font-weight: bold;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+}
+
+#scorersTable th {
+  background: linear-gradient(90deg, #f39c12, #f1c40f);
+  color: #fff;
+  padding: 12px;
+  text-align: center;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+#scorersTable td {
+  padding: 10px;
+  text-align: center;
+  border-bottom: 1px solid #ddd;
+  transition: background 0.3s;
+  font-size: 15px;
+}
+
+#scorersTable tbody tr:nth-child(even){background: #f9f9f9;}
+#scorersTable tbody tr:nth-child(odd){background: #ffffff;}
+#scorersTable tbody tr:hover{background: #ffeaa7; cursor: default;}
+#scorersTable tbody tr:first-child {background: #ff7675; color: #fff; font-size: 17px; font-weight: bold;}
+</style>
+</head>
+<body>
+<h1>🏆 بطولة الغراقة الرمضانية</h1>
+
+<div id="mainPanel"></div>
+
+<div id="topScorers">
+<h2>ترتيب الهدافين</h2>
+<table id="scorersTable">
+  <thead><tr><th>اللاعب</th><th>الفريق</th><th>أهداف</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<div id="addScorerDiv" style="text-align:center;"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, onValue, push, set, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "gharaqa-ramadan.firebaseapp.com",
+  databaseURL: "https://gharaqa-ramadan-default-rtdb.firebaseio.com",
+  projectId: "gharaqa-ramadan"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+const MASTER_PASSWORD="7890";
+let isMaster=false;
+if(location.search.includes("master")){
+  const pw=prompt("ادخل كلمة سر الماستر");
+  if(pw===MASTER_PASSWORD) isMaster=true;
+}
+
+let groups={A:[],B:[],E:[],F:[]};
+const mainDiv=document.getElementById("mainPanel");
+const addScorerDiv=document.getElementById("addScorerDiv");
+
+const defaultGroups = {
+  A:["أصدقاء عبدالوهاب","شباب الشوكة","محلة كيل","أصدقاء حوش عيسي","شباب كوم البوص","الغراقة الغربية"],
+  B:["الشوكة الحاجر","الريف المصري","الصوالحية","اصدقاء محمد فؤاد","الزمالكاوية","البرنوجي"],
+  E:["ممتاز","كوم البوص","نجع العزايم","شباب العساكرة","أنصاف","أصدقاء اسامه الجارحي"],
+  F:["نجوم بطورس","الديابة","كوم القناطر","فلسطين","الحريفة","الغراقة الشرقية"]
+};
+
+let externalScorers={};
+
+// ================= واجهة المجموعات =================
+for(const g of ["A","B","E","F"]){
+  const div=document.createElement("div");
+  div.className="group "+g;
+
+  let html=`<h3>المجموعة ${g}${isMaster?" (تحكم)":""}</h3>
+  <table id="table-${g}"><thead><tr><th>الفريق</th><th>لعب</th><th>فوز</th><th>تعادل</th><th>خسارة</th><th>+</th><th>-</th><th>فارق</th><th>نقاط</th></tr></thead><tbody></tbody></table>
+  <h4>النتائج</h4>
+  <table id="matches-${g}"><thead><tr><th>فريق</th><th>أهداف</th><th>فريق</th><th>أهداف</th>${isMaster?'<th>تعديل</th><th>حذف</th>':""}</tr></thead><tbody></tbody></table>`;
+
+  if(isMaster){
+    // أزرار التحكم بالفرق
+    html += `
+    <div>
+      <select id="rename-${g}"></select>
+      <input id="newname-${g}" placeholder="الاسم الجديد">
+      <button onclick="renameTeam('${g}')">تغيير اسم فريق</button>
+      <button onclick="deleteTeam('${g}')">حذف الفريق</button>
+      <input id="addname-${g}" placeholder="إضافة فريق جديد">
+      <button onclick="addTeam('${g}')">إضافة فريق</button>
+    </div>
+    <div>
+      <select id="t1-${g}"></select>
+      <input type="number" id="s1-${g}" value="0"> -
+      <input type="number" id="s2-${g}" value="0">
+      <select id="t2-${g}"></select>
+      <button onclick="addMatch('${g}')">إضافة نتيجة</button>
+    </div>`;
+  }
+
+  div.innerHTML=html;
+  mainDiv.appendChild(div);
+
+  // Teams database
+  get(ref(db,"teams/"+g)).then(snap=>{
+    if(!snap.exists() || !Array.isArray(snap.val()) || snap.val().length===0){
+      set(ref(db,"teams/"+g), defaultGroups[g]);
+    }
+  });
+
+  onValue(ref(db,"teams/"+g),snap=>{
+    const val=snap.val()||[];
+    groups[g]=val;
+    if(isMaster) {
+      updateTeamSelects();
+      // تحديث select إضافة نتيجة
+      const t1Sel=document.getElementById(`t1-${g}`);
+      const t2Sel=document.getElementById(`t2-${g}`);
+      t1Sel.innerHTML=""; t2Sel.innerHTML="";
+      val.forEach(t=>{
+        t1Sel.add(new Option(t,t));
+        t2Sel.add(new Option(t,t));
+      });
+      // تحديث select تعديل/حذف الفرق
+      const renameSel=document.getElementById(`rename-${g}`);
+      renameSel.innerHTML="";
+      val.forEach(t=>renameSel.add(new Option(t,t)));
+    }
+  });
+
+  listenGroup(g);
+}
+
+// ================= تحديث قائمة الفرق لإضافة هداف =================
+function updateTeamSelects(){
+  if(!isMaster) return;
+  addScorerDiv.innerHTML=`
+  <input type="text" id="newScorerName" placeholder="اسم اللاعب">
+  <select id="newScorerTeam"></select>
+  <input type="number" id="newScorerGoals" placeholder="عدد الأهداف" min="1">
+  <button onclick="addExternalScorer()">إضافة هداف</button>`;
+  const sel=document.getElementById("newScorerTeam");
+  sel.innerHTML="";
+  for(const g of ["A","B","E","F"]){
+    groups[g].forEach(t=>sel.add(new Option(t,t)));
+  }
+}
+
+// ================= الاستماع للنتائج =================
+let groupStats={};
+function listenGroup(g){
+  onValue(ref(db,"matches/"+g),snap=>{
+    const data=snap.val()||{};
+    const teams={};
+    groups[g].forEach(t=>teams[t]={name:t,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0});
+    for(const k in data){
+      const m=data[k];
+      const a=teams[m.t1], b=teams[m.t2];
+      if(!a||!b) continue;
+      a.p++; b.p++;
+      a.gf+=m.s1; a.ga+=m.s2;
+      b.gf+=m.s2; b.ga+=m.s1;
+      if(m.s1>m.s2){a.w++;a.pts+=3;b.l++;}
+      else if(m.s2>m.s1){b.w++;b.pts+=3;a.l++;}
+      else{a.d++;b.d++;a.pts++;b.pts++;}
+    }
+    Object.values(teams).forEach(x=>x.gd=x.gf-x.ga);
+    groupStats[g]=teams;
+
+    const table=document.querySelector(`#table-${g} tbody`);
+    const matches=document.querySelector(`#matches-${g} tbody`);
+    table.innerHTML=""; matches.innerHTML="";
+    Object.values(teams).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf).forEach(d=>{
+      table.innerHTML+=`<tr><td>${d.name}</td><td>${d.p}</td><td>${d.w}</td><td>${d.d}</td><td>${d.l}</td><td>${d.gf}</td><td>${d.ga}</td><td>${d.gd}</td><td>${d.pts}</td></tr>`;
+    });
+    for(const k in data){
+      const m=data[k];
+      const editDel=isMaster?`<td><button onclick="editMatch('${g}','${k}')">تعديل</button></td><td><button onclick="delMatch('${g}','${k}')">حذف</button></td>`:"";
+      matches.innerHTML+=`<tr><td>${m.t1}</td><td>${m.s1}</td><td>${m.t2}</td><td>${m.s2}</td>${editDel}</tr>`;
+    }
+    updateTopScorers();
+  });
+}
+
+// ================= إضافة/تعديل/حذف فرق =================
+window.renameTeam = async function(g){
+  const sel=document.getElementById(`rename-${g}`);
+  const newName=document.getElementById(`newname-${g}`).value.trim();
+  if(!newName) return alert("اكتب الاسم الجديد");
+  const oldName=sel.value;
+  if(oldName===newName) return;
+  // تعديل في المباريات
+  const snap=await get(ref(db,"matches/"+g));
+  const data=snap.val()||{};
+  for(const k in data){
+    let m=data[k];
+    if(m.t1===oldName) m.t1=newName;
+    if(m.t2===oldName) m.t2=newName;
+    set(ref(db,"matches/"+g+"/"+k), m);
+  }
+  // تعديل في الفرق
+  const newArr=groups[g].map(t=>t===oldName?newName:t);
+  set(ref(db,"teams/"+g), newArr);
+}
+
+window.deleteTeam = function(g){
+  const sel=document.getElementById(`rename-${g}`);
+  const team=sel.value;
+  if(!confirm(`حذف الفريق "${team}"؟`)) return;
+  const newArr=groups[g].filter(t=>t!==team);
+  set(ref(db,"teams/"+g), newArr);
+  // حذف جميع المباريات التي تشمل الفريق
+  get(ref(db,"matches/"+g)).then(snap=>{
+    const data=snap.val()||{};
+    for(const k in data){
+      if(data[k].t1===team || data[k].t2===team) set(ref(db,"matches/"+g+"/"+k), null);
+    }
+  });
+}
+
+window.addTeam = function(g){
+  const newName=document.getElementById(`addname-${g}`).value.trim();
+  if(!newName) return alert("اكتب اسم الفريق الجديد");
+  if(groups[g].includes(newName)) return alert("الفريق موجود بالفعل");
+  const newArr=[...groups[g],newName];
+  set(ref(db,"teams/"+g), newArr);
+  document.getElementById(`addname-${g}`).value="";
+}
+
+// ================= إضافة نتيجة =================
+window.addMatch=function(g){
+  const t1=document.getElementById(`t1-${g}`).value;
+  const t2=document.getElementById(`t2-${g}`).value;
+  const s1=parseInt(document.getElementById(`s1-${g}`).value)||0;
+  const s2=parseInt(document.getElementById(`s2-${g}`).value)||0;
+  if(t1===t2) return alert("اختار فريقين مختلفين");
+  push(ref(db,"matches/"+g),{t1,t2,s1,s2,time:Date.now()});
+}
+
+// تعديل وحذف نتيجة
+window.editMatch=function(g,k){
+  const s1=prompt("هدف الفريق الأول");
+  const s2=prompt("هدف الفريق الثاني");
+  if(s1===null||s2===null) return;
+  set(ref(db,"matches/"+g+"/"+k+"/s1"), parseInt(s1)||0);
+  set(ref(db,"matches/"+g+"/"+k+"/s2"), parseInt(s2)||0);
+  set(ref(db,"matches/"+g+"/"+k+"/time"), Date.now());
+}
+window.delMatch=function(g,k){ if(confirm("حذف؟")) set(ref(db,"matches/"+g+"/"+k), null); }
+
+// إضافة هداف جديد للماستر فقط
+function addExternalScorer(){
+  if(!isMaster) return;
+  const name=document.getElementById("newScorerName").value.trim();
+  const team=document.getElementById("newScorerTeam").value;
+  const goals=parseInt(document.getElementById("newScorerGoals").value)||0;
+  if(!name || !team || goals<=0) return alert("ادخل كل البيانات بشكل صحيح");
+  const key=name+"|"+team;
+  externalScorers[key]=(externalScorers[key]||0)+goals;
+  updateTopScorers();
+  document.getElementById("newScorerName").value="";
+  document.getElementById("newScorerGoals").value="";
+}
+
+// ترتيب الهدافين
+function updateTopScorers(){
+  const scorers={...externalScorers};
+  const tbody=document.querySelector("#scorersTable tbody");
+  tbody.innerHTML="";
+  Object.entries(scorers).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{
+    const [player,team]=k.split("|");
+    tbody.innerHTML+=`<tr><td>${player}</td><td>${team}</td><td>${v}</td></tr>`;
+  });
+}
+</script>
+</body>
+</html>
